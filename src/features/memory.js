@@ -469,7 +469,7 @@ export function parseExtraction(out) {
       if (Array.isArray(result.facts)) return result
       if (Array.isArray(result.people) || Array.isArray(result.relations) || (result.chat && typeof result.chat === 'object' && !Array.isArray(result.chat))) return { ...result, facts: [] }
     } catch (error) {}
-    return null
+    // 对象格式解析失败（常是输出被截断）：再试数组抢救，捞出截断前已完整的事实
   }
   const facts = parseFacts(out)
   return facts ? { facts } : null
@@ -1685,7 +1685,12 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl }) {
     let out = await ask()
     // 推理模型可能把预算全花在思考上，一个字没写就被截断；有的模型思考关不掉，所以同时放宽预算
     if (!out) out = await ask({ reasoningEffort: 'off', maxTokens: EXTRACT_RETRY_TOKENS })
-    const result = parseExtraction(out)
+    let result = parseExtraction(out)
+    // 解析失败（常是输出被截断）再问一次，仍失败才抛错
+    if (!result) {
+      out = await ask({ reasoningEffort: 'off', maxTokens: EXTRACT_RETRY_TOKENS })
+      result = parseExtraction(out)
+    }
     if (version !== forgetVersion) throw new Error('聊天中有新的忘记请求，稍后重新提炼')
     if (!result) throw new Error(`${NO_ARRAY}（模型返回：${out ? clipText(out, 60) : '空，' + lastEmptyInfo()}）`)
     const arr = result.facts
